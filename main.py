@@ -1,88 +1,61 @@
 #!/usr/bin/env python3
-"""One-Line Office Jokes: no blockers.
+"""One-Line Office Jokes — the standup where nobody is blocked.
 
-A single line that makes office life funny: the Monday standup where
-five people say "no blockers" while all blocked by the same meeting.
-The joke is fixed below; the program's only job is to place it, exactly
-as written, into ``entry.txt`` under the output directory the harness
-names (``$MAKEFUN_OUTPUT_DIR``, falling back to ``/output``), then
-prove the file holds exactly that line.
-
-The bounty allows one line of at most 200 characters. The program
-checks the length, that there is no newline, and that the line is not
-blank, writes the file, reads it back, and compares bytes, decoded text
-and length before reporting success. No network, no clock, no
-randomness: the same input always produces the same file.
+Five people, fifteen minutes, and one shared meeting blocking them
+all: "no blockers", said in chorus. This program stores that joke as
+a single line in entry.txt under the harness output directory
+($MAKEFUN_OUTPUT_DIR, or /output as a fallback), then verifies the
+stored file matches the joke exactly. Deterministic throughout: no
+network, no clock, no randomness.
 """
-
-from __future__ import annotations
 
 import hashlib
 import os
 import sys
-from pathlib import Path
 
-LINE = (
-    "Our standup is fifteen minutes of five people saying 'no blockers' "
-    "while blocked by the same meeting."
-)
-DEST_NAME = "entry.txt"
-MIN_CHARS = 1
-MAX_CHARS = 200
+JOKE = "Our standup is fifteen minutes of five people saying 'no blockers' while blocked by the same meeting."
+TARGET = "entry.txt"
+LIMIT = 200
 
 
-def fail(message: str) -> int:
-    """Print a failure to stderr and return the failing exit code."""
-    print(f"error: {message}", file=sys.stderr)
-    return 1
+def complain(text):
+    """Report a problem on stderr and stop with a nonzero exit."""
+    sys.stderr.write(f"error: {text}\n")
+    raise SystemExit(1)
 
 
-def check_line(text: str) -> str | None:
-    """Return a problem with the line, or None when it is acceptable."""
-    if "\n" in text or "\r" in text:
-        return "entry must be a single line"
-    if any(ord(ch) < 0x20 and ch not in ("\t",) for ch in text):
-        return "entry holds a control character"
-    if not MIN_CHARS <= len(text) <= MAX_CHARS:
-        return (
-            f"entry is {len(text)} characters, "
-            f"must be {MIN_CHARS}-{MAX_CHARS}"
-        )
-    if not text.strip():
-        return "entry must not be only whitespace"
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:
-        return "entry is not valid UTF-8"
-    return None
+def ensure_ok(line):
+    if len(line) > LIMIT:
+        complain(f"joke is {len(line)} chars, over the {LIMIT} cap")
+    if not line or not line.strip():
+        complain("joke is empty")
+    if line != line.strip():
+        complain("joke has extra whitespace at an edge")
+    if set(line) & set("\n\r"):
+        complain("joke is not a single line")
 
 
-def run() -> int:
-    """Write the line to entry.txt and verify it, byte for byte."""
-    problem = check_line(LINE)
-    if problem is not None:
-        return fail(problem)
-
-    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    dest = out_dir / DEST_NAME
-    payload = LINE.encode("utf-8")
-    dest.write_bytes(payload)
-
-    back = dest.read_bytes()
-    if back != payload:
-        return fail("entry.txt differs from the line after writing")
-    if back.decode("utf-8") != LINE:
-        return fail("entry.txt decodes to something other than the line")
-    if len(back.decode("utf-8")) != len(LINE):
-        return fail("entry.txt length differs from the line")
-
+def main():
+    ensure_ok(JOKE)
+    directory = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, TARGET)
+    raw = JOKE.encode("utf-8")
+    with open(path, "wb") as out:
+        out.write(raw)
+    with open(path, "rb") as back:
+        saved = back.read()
+    if saved != raw:
+        complain("entry.txt differs from the joke")
+    if saved.decode("utf-8") != JOKE:
+        complain("entry.txt decodes differently")
     print(
-        f"wrote {dest} ({len(LINE)} chars, one line, "
-        f"sha256 {hashlib.sha256(back).hexdigest()})"
+        f"done: {path} ({len(JOKE)} chars, "
+        f"sha256 {hashlib.sha256(saved).hexdigest()})"
     )
-    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(run())
+    main()
+
+# Note: "no blockers" — the meeting itself is the blocker.
